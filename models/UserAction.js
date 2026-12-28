@@ -5,6 +5,7 @@ const ALLOWED_TYPES = [
   "search",
   "property_click",
   "page_view",
+  "listing_page_change",
   "progressive_signup",
   "off_market_visit",
   "off_market_lead",

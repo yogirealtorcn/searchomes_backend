@@ -248,8 +248,10 @@ export async function createOffMarketLead(req, res) {
     });
 
     if (browserId) {
+      const user = await findUserByBrowserId(browserId);
       logUserAction({
         browserId,
+        userId: user?._id || null,
         type: "off_market_lead",
         meta: {
           leadId: String(lead._id),
@@ -259,7 +261,6 @@ export async function createOffMarketLead(req, res) {
         },
       });
 
-      const user = await findUserByBrowserId(browserId);
       if (user && !user.attribution?.utm_source && campaign.utm_source) {
         user.attribution = {
           utm_source: campaign.utm_source,
