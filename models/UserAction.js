@@ -48,6 +48,10 @@ const userActionSchema = new mongoose.Schema(
 
 userActionSchema.index({ browserId: 1, timestamp: -1 });
 userActionSchema.index({ type: 1, timestamp: -1 });
+userActionSchema.index(
+  { "meta.query": 1, timestamp: -1 },
+  { partialFilterExpression: { type: "search" }, collation: { locale: "en", strength: 2 } }
+);
 userActionSchema.index({ browserId: 1, type: 1, timestamp: -1 });
 
 export const USER_ACTION_TYPES = ALLOWED_TYPES;

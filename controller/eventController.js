@@ -75,6 +75,29 @@ export const applyStoredAttributionToUser = async (browserId, user) => {
   return user;
 };
 
+// Count each browser once, regardless of repeat searches or filter changes.
+export const searchActivity = async (req, res) => {
+  const location = typeof req.query.location === "string" ? req.query.location.trim() : "";
+  if (!/^[\p{L}][\p{L}\p{M} .’'()-]{0,79}$/u.test(location)) {
+    return res.status(400).json({ message: "A city or neighbourhood name is required" });
+  }
+
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 86400000);
+  try {
+    const [result] = await UserAction.aggregate([
+      { $match: { type: "search", "meta.query": location, timestamp: { $gte: since, $lte: now } } },
+      { $group: { _id: "$browserId" } },
+      { $count: "visitors" },
+    ]).collation({ locale: "en", strength: 2 }).option({ maxTimeMS: 2000 });
+
+    res.set("Cache-Control", "public, max-age=60");
+    return res.json({ visitors: result?.visitors ?? 0 });
+  } catch {
+    return res.status(503).json({ message: "Search activity unavailable" });
+  }
+};
+
 export const trackEvent = async (req, res) => {
   try {
     const browserId = readBrowserId(req);
