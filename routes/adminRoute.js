@@ -4,8 +4,11 @@ import {
   getAllAppointments,
   updateAppointmentStatus 
 } from '../controller/adminController.js';
+import { requireAdmin } from '../middleware/adminAuth.js';
 
 const router = express.Router();
+
+router.use(requireAdmin);
 
 router.get('/stats', getAdminStats);
 router.get('/appointments',getAllAppointments);

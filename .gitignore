@@ -70,3 +70,6 @@ coverage/
 # Storybook files
 out/
 .storybook-out/
+
+# Local MLS dataset, backups, classification outputs, and encryption material
+/data/

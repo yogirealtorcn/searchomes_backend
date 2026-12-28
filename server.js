@@ -11,16 +11,50 @@ import newsrouter from "./routes/newsRoute.js";
 import appointmentRouter from "./routes/appointmentRoute.js";
 import adminRouter from "./routes/adminRoute.js";
 import propertyrouter from "./routes/ProductRouter.js";
+import eventRouter from "./routes/eventRoute.js";
+import classificationRouter from "./routes/classificationRoutes.js";
+import offMarketRouter from "./routes/offMarketRoutes.js";
+import adminOffMarketRouter from "./routes/adminOffMarketRoutes.js";
+import inventoryRouter from "./routes/inventoryRoutes.js";
+import propertyInterestRouter from "./routes/propertyInterestRoutes.js";
+import "./models/ClassificationSyncState.js";
+import "./models/PropertyInventory.js";
 import fetch from "node-fetch";
 import "./models/statsModel.js";
+import "./models/UserAction.js";
 import nodemailer from "nodemailer";
+import { attachListingAccess } from "./middleware/listingAccess.js";
+import { sanitizeListingPayload, setListingResponseHeaders } from "./utils/sanitizeListing.js";
+import { excludeHiddenInventoryListings } from "./services/inventory/listings.js";
+import { classificationConfig } from "./config/classificationConfig.js";
+import fs from "fs";
 
 dotenv.config();
 
 const app = express();
+fs.mkdirSync("uploads", { recursive: true });
+
+// The local MLS dataset is not a public asset.
+app.use((req, res, next) => {
+  let pathname = req.path || "";
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    pathname = req.path || "";
+  }
+  if (
+    pathname === "/data" ||
+    pathname.startsWith("/data/") ||
+    pathname.includes(".jsonl") ||
+    pathname.includes("restricted.enc")
+  ) {
+    return res.status(404).end();
+  }
+  next();
+});
 
 // Configuration
-const REAL_ESTATE_API_BASE = "https://query.ampre.ca/odata";
+const REAL_ESTATE_API_BASE = classificationConfig.ampreBaseUrl;
 
 // Security middlewares
 app.use(helmet({
@@ -33,6 +67,7 @@ app.use(compression());
 // Middleware
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+app.use("/uploads", express.static("uploads"));
 app.use(trackAPIStats);
 
 // ✅ FIXED CORS CONFIGURATION
@@ -50,7 +85,10 @@ const corsOptions = {
     const allowedOrigins = [
       "http://localhost:5173",
       "http://localhost:5174",
+      "http://127.0.0.1:5173",
+      "http://127.0.0.1:5174",
       "http://localhost:4000",
+      "http://192.168.1.2:5173",
       "https://www.searchomnes.com",
       "https://searchomnes.com",
       "https://searchomes.com",
@@ -58,9 +96,14 @@ const corsOptions = {
       "https://searchomes-frontend-6k6y.vercel.app",
       "https://searchomes-frontend.vercel.app/"
     ];
+
+    // Allow LAN Vite origins for phone / same-WiFi testing (e.g. http://192.168.x.x:5173)
+    const isLanDevOrigin = /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}):517[34]$/.test(
+      origin
+    );
     
     // Check if origin is allowed
-    if (allowedOrigins.includes(origin)) {
+    if (allowedOrigins.includes(origin) || isLanDevOrigin) {
       console.log(`CORS: Allowed origin: ${origin}`);
       callback(null, true);
     } else {
@@ -81,20 +124,27 @@ const corsOptions = {
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
   allowedHeaders: [
-    "Content-Type", 
-    "Authorization", 
+    "Content-Type",
+    "Authorization",
     "X-Requested-With",
     "Origin",
     "Accept",
     "X-API-Key",
     "X-Api-Key",
-    "x-api-key"
+    "x-api-key",
+    "X-User-Token",
+    "x-user-token",
+    "X-Browser-Id",
+    "x-browser-id",
+    "X-Admin-Token",
+    "x-admin-token",
   ],
   exposedHeaders: [
     "Content-Type",
     "Authorization",
     "X-Total-Count",
-    "Content-Range"
+    "Content-Range",
+    "X-Listing-Access",
   ],
   optionsSuccessStatus: 204,
   maxAge: 86400 // 24 hours
@@ -158,8 +208,14 @@ app.use("/api/users", userrouter);
 app.use("/api/forms", formrouter);
 app.use("/api/news", newsrouter);
 app.use("/api/appointments", appointmentRouter);
+app.use("/api/admin/off-market", adminOffMarketRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/classifications", classificationRouter);
+app.use("/api/listings", inventoryRouter);
+app.use("/api/property-interest", propertyInterestRouter);
+app.use("/api/off-market", offMarketRouter);
 app.use("/api/products", propertyrouter);
+app.use("/api/events", eventRouter);
 
 // 📸 Enhanced Image Proxy
 app.get("/api/proxy-image", async (req, res) => {
@@ -183,8 +239,9 @@ app.get("/api/proxy-image", async (req, res) => {
       "Referer": "https://www.searchomnes.com/"
     };
 
-    if (imageUrl.includes('ampre.ca')) {
-      headers["Authorization"] = `Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ2ZW5kb3IvdHJyZWIvODE0OSIsImF1ZCI6IkFtcFVzZXJzUHJkIiwicm9sZXMiOlsiQW1wVmVuZG9yIl0sImlzcyI6InByb2QuYW1wcmUuY2EiLCJleHAiOjI1MzQwMjMwMDc5OSwiaWF0IjoxNzQyNDg3MjI0LCJzdWJqZWN0VHlwZSI6InZlbmRvciIsInN1YmplY3RLZXkiOiI4MTQ5IiwianRpIjoiN2JmNTIzYzY5ZmEzYjliZiIsImN1c3RvbWVyTmFtZSI6InRycmViIn0.pdTKWIHU6PtOu6Qq1NHKJvgSU-yUEVrbqXSNmFG68RE`;
+    if (imageUrl.includes("ampre.ca")) {
+      const token = classificationConfig.getAmpreAccessToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
     }
 
     const response = await fetch(imageUrl, { headers });
@@ -207,8 +264,8 @@ app.get("/api/proxy-image", async (req, res) => {
   }
 });
 
-// 🏡 MAIN PROXY WITH COMPLETE CORS FIX
-app.get("/api/proxy/*", async (req, res) => {
+// 🏡 MAIN PROXY WITH COMPLETE CORS FIX + listing access gating
+app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
   // Set CORS headers manually
   const origin = req.headers.origin;
   if (origin && (origin.includes('searchomnes.com') || origin.includes('localhost') || origin.includes('searchomes.com'))) {
@@ -218,7 +275,10 @@ app.get("/api/proxy/*", async (req, res) => {
   }
   res.header("Access-Control-Allow-Credentials", "true");
   res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Origin, Accept");
+  res.header(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, X-Requested-With, Origin, Accept, X-User-Token, X-Browser-Id"
+  );
   
   // Handle preflight
   if (req.method === 'OPTIONS') {
@@ -227,10 +287,12 @@ app.get("/api/proxy/*", async (req, res) => {
 
   const path = req.path.replace("/api/proxy", "");
   const apiUrl = `${REAL_ESTATE_API_BASE}${path}${req._parsedUrl.search || ""}`;
+  const hasAccess = Boolean(req.hasListingAccess);
 
   console.log(`\n=== PROXY REQUEST ===`);
   console.log(`From: ${req.headers.origin || req.headers.referer}`);
   console.log(`To: ${apiUrl}`);
+  console.log(`Listing access: ${hasAccess ? "full" : "gated"}`);
   console.log(`Headers:`, {
     origin: req.headers.origin,
     referer: req.headers.referer,
@@ -238,8 +300,11 @@ app.get("/api/proxy/*", async (req, res) => {
   });
 
   try {
-    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ2ZW5kb3IvdHJyZWIvODE0OSIsImF1ZCI6IkFtcFVzZXJzUHJkIiwicm9sZXMiOlsiQW1wVmVuZG9yIl0sImlzcyI6InByb2QuYW1wcmUuY2EiLCJleHAiOjI1MzQwMjMwMDc5OSwiaWF0IjoxNzQyNDg3MjI0LCJzdWJqZWN0VHlwZSI6InZlbmRvciIsInN1YmplY3RLZXkiOiI4MTQ5IiwianRpIjoiN2JmNTIzYzY5ZmEzYjliZiIsImN1c3RvbWVyTmFtZSI6InRycmViIn0.pdTKWIHU6PtOu6Qq1NHKJvgSU-yUEVrbqXSNmFG68RE';
-    
+    const token = classificationConfig.getAmpreAccessToken();
+    if (!token) {
+      return res.status(503).json({ error: "Listing service is not configured" });
+    }
+
     const response = await fetch(apiUrl, {
       headers: {
         "Content-Type": "application/json",
@@ -263,11 +328,11 @@ app.get("/api/proxy/*", async (req, res) => {
     const data = await response.json();
     
     // Transform image URLs
-    const transformImages = (data) => {
+    const transformImages = (payload) => {
       const backendUrl = "https://real-estate-ca-backend.onrender.com";
       
-      if (data.value && Array.isArray(data.value)) {
-        data.value = data.value.map(item => {
+      if (payload.value && Array.isArray(payload.value)) {
+        payload.value = payload.value.map(item => {
           if (!item || typeof item !== 'object') return item;
           
           const transformed = { ...item };
@@ -293,11 +358,19 @@ app.get("/api/proxy/*", async (req, res) => {
         });
       }
       
-      return data;
+      return payload;
     };
 
     const transformedData = transformImages(data);
-    res.json(transformedData);
+    const visibleData =
+      path === "/Property" || path.startsWith("/Property?")
+        ? await excludeHiddenInventoryListings(transformedData, {
+            search: req._parsedUrl.search || "",
+          })
+        : transformedData;
+    const gatedData = sanitizeListingPayload(visibleData, hasAccess);
+    setListingResponseHeaders(res, hasAccess);
+    res.json(gatedData);
   } catch (error) {
     console.error("Proxy error:", error);
     res.status(500).json({ 
@@ -332,25 +405,39 @@ app.get("/api/cors-test", (req, res) => {
 });
 
 // Alternative proxy
-app.get("/api/proxy2/*", async (req, res) => {
+app.get("/api/proxy2/*", attachListingAccess, async (req, res) => {
   // Set CORS headers
   res.header("Access-Control-Allow-Origin", "*");
   
   const path = req.path.replace("/api/proxy2", "");
   const apiUrl = `${REAL_ESTATE_API_BASE}${path}${req._parsedUrl.search || ""}`;
+  const hasAccess = Boolean(req.hasListingAccess);
 
   try {
+    const token = classificationConfig.getAmpreAccessToken();
+    if (!token) {
+      return res.status(503).json({ error: "Listing service is not configured" });
+    }
+
     const response = await fetch(apiUrl, {
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ2ZW5kb3IvdHJyZWIvODE0OSIsImF1ZCI6IkFtcFVzZXJzUHJkIiwicm9sZXMiOlsiQW1wVmVuZG9yIl0sImlzcyI6InByb2QuYW1wcmUuY2EiLCJleHAiOjI1MzQwMjMwMDc5OSwiaWF0IjoxNzQyNDg3MTgyLCJzdWJqZWN0VHlwZSI6InZlbmRvciIsInN1YmplY3RLZXkiOiI4MTQ5IiwianRpIjoiNzgyMzAwNGVhODNmNWNlNiIsImN1c3RvbWVyTmFtZSI6InRycmViIn0.k5g8Aat2_MSDx7d27GrR3iT0ZV9dQPNebMEFfj9uJwk`,
+        "Authorization": `Bearer ${token}`,
       },
     });
 
     if (!response.ok) throw new Error(`HTTP Error! Status: ${response.status}`);
 
     const data = await response.json();
-    res.json(data);
+    const visibleData =
+      path === "/Property" || path.startsWith("/Property?")
+        ? await excludeHiddenInventoryListings(data, {
+            search: req._parsedUrl.search || "",
+          })
+        : data;
+    const gatedData = sanitizeListingPayload(visibleData, hasAccess);
+    setListingResponseHeaders(res, hasAccess);
+    res.json(gatedData);
   } catch (error) {
     console.error("Real Estate API Fetch Error:", error);
     res.status(500).json({ error: "Failed to fetch real estate data" });

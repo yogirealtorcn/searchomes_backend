@@ -5,8 +5,11 @@ export const trackAPIStats = async (req, res, next) => {
   
   res.on('finish', async () => {
     try {
-      // Skip tracking for OPTIONS and HEAD requests
-      if (!['OPTIONS', 'HEAD'].includes(req.method)) {
+      // Skip tracking for OPTIONS/HEAD and high-volume client event posts
+      const skip =
+        ["OPTIONS", "HEAD"].includes(req.method) ||
+        req.originalUrl?.startsWith("/api/events");
+      if (!skip) {
         const duration = Date.now() - start;
         await Stats.create({
           endpoint: req.originalUrl,

@@ -1,5 +1,4 @@
 import express from "express";
-import { protect } from '../middleware/authmiddleware.js';
 import {
   scheduleViewing,
   getAllAppointments,
@@ -12,11 +11,10 @@ import {
   getUpcomingAppointments
 } from "../controller/appointmentController.js";
 
-
 const router = express.Router();
 
-// User routes
-router.post("/schedule", protect, scheduleViewing);  // Add protect middleware
+// User routes (schedule no longer uses user JWT auth)
+router.post("/schedule", scheduleViewing);
 router.get("/user", getAppointmentsByUser);
 router.put("/cancel/:id", cancelAppointment);
 router.put("/feedback/:id", submitAppointmentFeedback);

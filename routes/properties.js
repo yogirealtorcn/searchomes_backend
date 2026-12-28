@@ -2,12 +2,17 @@ const express = require("express");
 const router = express.Router();
 const axios = require("axios");
 import Property from "../models/Property.js";
+import { attachListingAccess } from "../middleware/listingAccess.js";
+import {
+  sanitizeListingPayload,
+  setListingResponseHeaders,
+} from "../utils/sanitizeListing.js";
 
 const GOOGLE_GEOCODE_API = "https://maps.googleapis.com/maps/api/geocode/json";
 const GOOGLE_API_KEY = "AIzaSyDlKnAJi9hC3r16lY5FXqm7_zHOQ760yHk"; // Change this to environment variable
 
 // 📌 Fetch properties and store geocoded data
-router.post("/save-properties", async (req, res) => {
+router.post("/save-properties", attachListingAccess, async (req, res) => {
   try {
     const properties = req.body; // Frontend se properties milengi
 
@@ -44,7 +49,9 @@ router.post("/save-properties", async (req, res) => {
       })
     );
 
-    res.json(storedProperties);
+    const hasAccess = Boolean(req.hasListingAccess);
+    setListingResponseHeaders(res, hasAccess);
+    res.json(sanitizeListingPayload(storedProperties, hasAccess));
   } catch (error) {
     console.error("Error saving properties:", error);
     res.status(500).json({ error: "Server Error" });
@@ -52,10 +59,12 @@ router.post("/save-properties", async (req, res) => {
 });
 
 // 📌 Get all stored properties
-router.get("/get-properties", async (req, res) => {
+router.get("/get-properties", attachListingAccess, async (req, res) => {
   try {
-    const properties = await Property.find();
-    res.json(properties);
+    const properties = await Property.find().lean();
+    const hasAccess = Boolean(req.hasListingAccess);
+    setListingResponseHeaders(res, hasAccess);
+    res.json(sanitizeListingPayload(properties, hasAccess));
   } catch (error) {
     console.error("Error fetching properties:", error);
     res.status(500).json({ error: "Server Error" });

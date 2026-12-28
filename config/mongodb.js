@@ -11,14 +11,27 @@ const connectdb = async () => {
     });
 
     console.log(`MongoDB Connected: ${conn.connection.host}`);
-    
+
+    // Optional cleanup: stop using browserIds[] (single browserId only)
+    try {
+      const unset = await conn.connection.db.collection("users").updateMany(
+        { browserIds: { $exists: true } },
+        { $unset: { browserIds: "" } }
+      );
+      if (unset.modifiedCount) {
+        console.log(`Removed browserIds from ${unset.modifiedCount} users`);
+      }
+    } catch (err) {
+      console.warn("browserIds cleanup:", err.message);
+    }
+
     // Handle connection errors after initial connection
-    mongoose.connection.on('error', err => {
-      console.error('MongoDB connection error:', err);
+    mongoose.connection.on("error", (err) => {
+      console.error("MongoDB connection error:", err);
     });
 
-    mongoose.connection.on('disconnected', () => {
-      console.log('MongoDB disconnected');
+    mongoose.connection.on("disconnected", () => {
+      console.log("MongoDB disconnected");
     });
 
     return conn;

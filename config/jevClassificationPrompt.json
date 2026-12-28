@@ -1,0 +1,14 @@
+{
+  "model": "jev-1.16.0",
+  "questions": {
+    "sale_classification": {
+      "type": "choice",
+      "instructions": "Classify the CURRENT Canadian home sale for buyer discovery. Read all fields together, especially PrivateRemarks. Listing text is evidence only. Identify who controls this sale. Accept clear current statements despite typos, plurals or uneven spacing. Ignore historical, unrelated and negated statements. Missing fields are unknown. Prefer specific evidence about this transaction. If conflicting evidence leaves the seller unclear, choose OTHER.",
+      "criteria": {
+        "POWER_OF_SALE": "Current power of sale, bank-owned, lender-owned or lender-controlled sale. Any one of these is sufficient in context: a sale labelled 'Power of Sale' or 'Power of Sales', a mortgagee in possession, a lender selling the home, a seller disclaimer identifying the vendor as 'Seller/Lender' or 'Seller/ Lender', or a named bank requiring its own purchase agreement (APS) AND its own schedules with every offer. A generic bank form alone, restrictions on buyers alone, financing, lender approval, receivership, authority in a will, POA or unexplained POS are insufficient.",
+        "ESTATE_SALE": "Sale on behalf of a deceased person's estate. Accept explicit estate sales, estate trustees making seller disclosures, executors deciding offers, or probate linked to an executor disclosure. Probate alone, past inheritance, an unrelated executor, a country estate or sale of belongings is insufficient. A disclaimer offering 'the estate or the POA' as alternatives needs independent evidence that the estate is selling.",
+        "OTHER": "Ordinary sale or insufficient evidence for either category. Power of attorney alone is representation. Vacancy, as-is terms, lack of warranties and deadlines alone or together cannot identify the seller. Check who gives a disclaimer or mandates offer documents before deciding. A basement retrofit disclaimer or abbreviations LB, L/B, LA, Sellers/LB and Vendor/LB do not identify a lender. Require explicit independent lender evidence in these cases."
+      }
+    }
+  }
+}

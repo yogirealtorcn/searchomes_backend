@@ -1,15 +1,16 @@
-import express from 'express';
-import { login, register, forgotpassword,adminlogin,resetpassword,getname } from '../controller/Usercontroller.js';
-import authMiddleware from '../middleware/authmiddleware.js';
-
+import express from "express";
+import {
+  progressiveSignup,
+  resolveByBrowser,
+  getMe,
+  adminlogin,
+} from "../controller/Usercontroller.js";
 
 const userrouter = express.Router();
 
-userrouter.post('/login', login);
-userrouter.post('/register', register);
-userrouter.post('/forgot', forgotpassword);
-userrouter.post('/reset/:token', resetpassword);
-userrouter.post('/admin', adminlogin);
-userrouter.get('/me', authMiddleware, getname);
+userrouter.post("/progressive", progressiveSignup);
+userrouter.post("/resolve", resolveByBrowser);
+userrouter.get("/me", getMe);
+userrouter.post("/admin", adminlogin);
 
 export default userrouter;

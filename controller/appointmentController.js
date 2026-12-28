@@ -228,72 +228,11 @@ export const updateAppointmentStatus = async (req, res) => {
 
 // Add scheduling functionality
 export const scheduleViewing = async (req, res) => {
-  try {
-    const { propertyId, date, time, notes } = req.body;
-    
-    // req.user is set by the protect middleware
-    
-
-    const userId = req.user._id;
-
-    // Check if property exists
-    const property = await Property.findById(propertyId);
-    if (!property) {
-      return res.status(404).json({
-        success: false,
-        message: 'Property not found'
-      });
-    }
-
-    // Check for duplicate appointments
-    const existingAppointment = await Appointment.findOne({
-      propertyId,
-      date,
-      time,
-      status: { $ne: 'cancelled' }
-    });
-
-    if (existingAppointment) {
-      return res.status(400).json({
-        success: false,
-        message: 'This time slot is already booked'
-      });
-    }
-
-    const appointment = new Appointment({
-      propertyId,
-      userId,
-      date,
-      time,
-      notes,
-      status: 'pending'
-    });
-
-    await appointment.save();
-    await appointment.populate(['propertyId', 'userId']);
-
-    // Send confirmation email
-    const mailOptions = {
-      from: process.env.EMAIL,
-      to: req.user.email,
-      subject: "Viewing Scheduled - BuildEstate",
-      html: getSchedulingEmailTemplate(appointment, date, time, notes)
-    };
-
-    await transporter.sendMail(mailOptions);
-
-    res.status(201).json({
-      success: true,
-      message: 'Viewing scheduled successfully',
-      appointment
-    });
-  } catch (error) {
-    console.error('Error scheduling viewing:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error scheduling viewing'
-    });
-  }
+  // User auth was removed; schedule via Contact form instead
+  return res.status(410).json({
+    success: false,
+    message: 'User scheduling requires the Contact form. Login-based booking has been removed.',
+  });
 };
 
 // Add this with other exports
