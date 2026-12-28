@@ -4,6 +4,7 @@ import { sanitizeListingItem, setListingResponseHeaders } from "../../utils/sani
 import { verifyDocuments } from "./verify.js";
 import { scheduleDiscovery, shouldTriggerDiscovery } from "./discovery.js";
 import { toApiListing } from "./mapListing.js";
+import { withThumbnails } from "./thumbnails.js";
 
 const ACTIVE_FILTER = { isActive: true, isDisplayEligible: true };
 const HIDDEN_FILTER = {
@@ -161,8 +162,11 @@ export async function getListingsPage(query = {}, { hasAccess = false, verify = 
     }
   }
 
-  const total = await PropertyInventory.countDocuments(filter);
-  const listings = docs.map((doc) =>
+  const [total, pageDocs] = await Promise.all([
+    PropertyInventory.countDocuments(filter),
+    withThumbnails(docs),
+  ]);
+  const listings = pageDocs.map((doc) =>
     sanitizeListingItem(toApiListing(doc), hasAccess)
   );
 
@@ -449,7 +453,8 @@ export async function getListingByKey(listingKey, { hasAccess = false, verify = 
     doc = await PropertyInventory.findOne({ listingKey: key }).lean();
   }
   if (!doc || !doc.isActive || !doc.isDisplayEligible) return null;
-  return sanitizeListingItem(toApiListing(doc), hasAccess);
+  const [withPhoto] = await withThumbnails([doc]);
+  return sanitizeListingItem(toApiListing(withPhoto), hasAccess);
 }
 
 export function applyListingHeaders(res, hasAccess) {

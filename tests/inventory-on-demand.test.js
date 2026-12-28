@@ -12,6 +12,7 @@ import {
 } from "../services/inventory/verify.js";
 import { isEligibleListing, listingFromAmpre, toApiListing } from "../services/inventory/mapListing.js";
 import { sanitizeListingItem } from "../utils/sanitizeListing.js";
+import { needsThumbnail, pickThumbnails } from "../services/inventory/thumbnails.js";
 import { toPublicBadge } from "../services/classification/storeClassification.js";
 import {
   JEV_MODEL,
@@ -296,6 +297,45 @@ describe("publication filters use stored Jev categories", () => {
     assert.equal(source.includes("classificationCategory"), true);
     assert.equal(source.includes('classificationSource: "rules"'), false);
     assert.equal(source.includes("auto_confirmed"), false);
+  });
+});
+
+describe("listing thumbnails", () => {
+  const photo = (extra) => ({
+    ResourceRecordKey: "A1",
+    MediaCategory: "Photo",
+    MediaStatus: "Active",
+    Permission: ["Public"],
+    Order: 0,
+    ImageSizeDescription: "Medium",
+    ...extra,
+  });
+
+  it("picks the preferred public photo in a card-friendly size", () => {
+    const picked = pickThumbnails([
+      photo({ MediaURL: "second", Order: 1 }),
+      photo({ MediaURL: "largest", ImageSizeDescription: "Largest", PreferredPhotoYN: true }),
+      photo({ MediaURL: "medium", PreferredPhotoYN: true }),
+      photo({ MediaURL: "deleted", MediaStatus: "Deleted", PreferredPhotoYN: true, Order: -1 }),
+      photo({ MediaURL: "private", Permission: ["Private"], PreferredPhotoYN: true, Order: -1 }),
+    ]);
+    assert.equal(picked.get("A1"), "medium");
+  });
+
+  it("fetches missing photos and rechecks empty results after a day", () => {
+    assert.equal(needsThumbnail({ listingKey: "A1" }), true);
+    assert.equal(needsThumbnail({ listingKey: "A1", mediaCachedAt: hoursAgo(1) }), false);
+    assert.equal(needsThumbnail({ listingKey: "A1", mediaCachedAt: hoursAgo(25) }), true);
+    assert.equal(needsThumbnail({ listingKey: "A1", thumbnailUrl: "x" }), false);
+    assert.equal(
+      needsThumbnail({
+        listingKey: "A1",
+        thumbnailUrl: "x",
+        mediaCachedAt: hoursAgo(2),
+        modificationTimestamp: hoursAgo(1),
+      }),
+      true
+    );
   });
 });
 
