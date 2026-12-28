@@ -70,56 +70,44 @@ app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 app.use("/uploads", express.static("uploads"));
 app.use(trackAPIStats);
 
-// ✅ FIXED CORS CONFIGURATION
+const allowedOrigins = new Set([
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
+  "http://localhost:4000",
+  "https://www.searchomnes.com",
+  "https://searchomnes.com",
+  "https://www.searchomes.com",
+  "https://searchomes.com",
+  "https://searchomes-admin.vercel.app",
+  "https://searchomes-frontend-6k6y.vercel.app",
+  "https://searchomes-frontend.vercel.app",
+]);
+
+const allowedOriginPatterns = [
+  // LAN Vite origins for phone / same-WiFi testing
+  /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}):517[34]$/,
+  /^https:\/\/([a-z0-9-]+\.)?searchomnes\.com$/,
+  /^https:\/\/([a-z0-9-]+\.)?searchomes\.com$/,
+  // Vercel preview deployments
+  /^https:\/\/searchomes-(frontend|admin)-[a-z0-9-]+-yogirealtorcns-projects\.vercel\.app$/,
+];
+
 const corsOptions = {
   origin: function (origin, callback) {
-    console.log(`CORS origin check: ${origin}`);
-    
     // Allow requests with no origin (like mobile apps, curl, etc.)
-    if (!origin) {
-      console.log('CORS: No origin, allowing');
+    if (
+      !origin ||
+      allowedOrigins.has(origin) ||
+      allowedOriginPatterns.some((pattern) => pattern.test(origin))
+    ) {
       return callback(null, true);
     }
-    
-    // List of allowed origins (no trailing slash - browser sends origin without it)
-    const allowedOrigins = [
-      "http://localhost:5173",
-      "http://localhost:5174",
-      "http://127.0.0.1:5173",
-      "http://127.0.0.1:5174",
-      "http://localhost:4000",
-      "http://192.168.1.2:5173",
-      "https://www.searchomnes.com",
-      "https://searchomnes.com",
-      "https://searchomes.com",
-      "https://searchomes-admin.vercel.app",
-      "https://searchomes-frontend-6k6y.vercel.app",
-      "https://searchomes-frontend.vercel.app/"
-    ];
-
-    // Allow LAN Vite origins for phone / same-WiFi testing (e.g. http://192.168.x.x:5173)
-    const isLanDevOrigin = /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}):517[34]$/.test(
-      origin
-    );
-    
-    // Check if origin is allowed
-    if (allowedOrigins.includes(origin) || isLanDevOrigin) {
-      console.log(`CORS: Allowed origin: ${origin}`);
-      callback(null, true);
-    } else {
-      if (
-        origin.includes("searchomnes.com") ||
-        origin.includes("searchomes.com") ||
-        origin.includes("searchomes-admin.vercel.app") ||
-        origin.includes("searchomes-frontend")
-      ) {
-        console.log(`CORS: Allowed origin: ${origin}`);
-        callback(null, true);
-      } else {
-        console.log(`CORS: Blocked origin: ${origin}`);
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
-      }
-    }
+    const error = new Error(`Origin ${origin} not allowed by CORS`);
+    error.status = 403;
+    error.isCorsError = true;
+    callback(error);
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
@@ -266,38 +254,18 @@ app.get("/api/proxy-image", async (req, res) => {
 
 // 🏡 MAIN PROXY WITH COMPLETE CORS FIX + listing access gating
 app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
-  // Set CORS headers manually
-  const origin = req.headers.origin;
-  if (origin && (origin.includes('searchomnes.com') || origin.includes('localhost') || origin.includes('searchomes.com'))) {
-    res.header("Access-Control-Allow-Origin", origin);
-  } else {
-    res.header("Access-Control-Allow-Origin", "*");
-  }
-  res.header("Access-Control-Allow-Credentials", "true");
-  res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.header(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Requested-With, Origin, Accept, X-User-Token, X-Browser-Id"
-  );
-  
-  // Handle preflight
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
   const path = req.path.replace("/api/proxy", "");
   const apiUrl = `${REAL_ESTATE_API_BASE}${path}${req._parsedUrl.search || ""}`;
   const hasAccess = Boolean(req.hasListingAccess);
 
-  console.log(`\n=== PROXY REQUEST ===`);
-  console.log(`From: ${req.headers.origin || req.headers.referer}`);
-  console.log(`To: ${apiUrl}`);
-  console.log(`Listing access: ${hasAccess ? "full" : "gated"}`);
-  console.log(`Headers:`, {
-    origin: req.headers.origin,
-    referer: req.headers.referer,
-    authorization: req.headers.authorization ? 'Present' : 'Missing'
-  });
+  const logFailedRequest = () => {
+    console.error("Failed proxy request:", {
+      url: apiUrl,
+      origin: req.headers.origin,
+      referer: req.headers.referer,
+      listingAccess: hasAccess ? "full" : "gated",
+    });
+  };
 
   try {
     const token = classificationConfig.getAmpreAccessToken();
@@ -318,6 +286,7 @@ app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
 
     if (!response.ok) {
       const errorText = await response.text();
+      logFailedRequest();
       console.error(`API Error ${response.status}: ${errorText}`);
       return res.status(response.status).json({ 
         error: `API Error: ${response.status}`,
@@ -372,6 +341,7 @@ app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
     setListingResponseHeaders(res, hasAccess);
     res.json(gatedData);
   } catch (error) {
+    logFailedRequest();
     console.error("Proxy error:", error);
     res.status(500).json({ 
       error: "Failed to fetch data",
@@ -383,13 +353,6 @@ app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
 
 // Special test endpoint to debug CORS
 app.get("/api/cors-test", (req, res) => {
-  // Set CORS headers manually
-  const origin = req.headers.origin;
-  if (origin) {
-    res.header("Access-Control-Allow-Origin", origin);
-    res.header("Access-Control-Allow-Credentials", "true");
-  }
-  
   res.json({
     message: "CORS test successful",
     timestamp: new Date().toISOString(),
@@ -406,9 +369,6 @@ app.get("/api/cors-test", (req, res) => {
 
 // Alternative proxy
 app.get("/api/proxy2/*", attachListingAccess, async (req, res) => {
-  // Set CORS headers
-  res.header("Access-Control-Allow-Origin", "*");
-  
   const path = req.path.replace("/api/proxy2", "");
   const apiUrl = `${REAL_ESTATE_API_BASE}${path}${req._parsedUrl.search || ""}`;
   const hasAccess = Boolean(req.hasListingAccess);
@@ -446,9 +406,6 @@ app.get("/api/proxy2/*", attachListingAccess, async (req, res) => {
 
 // Debug endpoint with detailed info
 app.get("/api/debug-headers", (req, res) => {
-  // Allow all origins for debugging
-  res.header("Access-Control-Allow-Origin", "*");
-  
   const allHeaders = {};
   Object.keys(req.headers).forEach(key => {
     allHeaders[key] = req.headers[key];
@@ -467,7 +424,6 @@ app.get("/api/debug-headers", (req, res) => {
 
 // Simple health check
 app.get("/api/health", (req, res) => {
-  res.header("Access-Control-Allow-Origin", "*");
   res.json({
     status: "healthy",
     server: "real-estate-ca-backend.onrender.com",
@@ -478,7 +434,11 @@ app.get("/api/health", (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error("Error:", err);
+  if (err.isCorsError) {
+    console.error(`CORS error: ${err.message} (${req.method} ${req.path})`);
+  } else {
+    console.error("Error:", err);
+  }
   res.status(err.status || 500).json({
     success: false,
     message: err.message || "Internal server error",
@@ -588,7 +548,6 @@ app.get("/", (req, res) => {
           // Auto-test CORS
           fetch('/api/cors-test')
             .then(r => r.json())
-            .then(data => console.log('CORS test successful:', data))
             .catch(err => console.error('CORS test failed:', err));
         </script>
       </body>
@@ -603,13 +562,7 @@ if (process.env.NODE_ENV !== "test") {
     console.log(`\n🚀 Server running on port ${port}`);
     console.log(`🔗 Local: http://localhost:${port}`);
     console.log(`🌐 Production: https://real-estate-ca-backend.onrender.com`);
-    console.log(`\n✅ CORS configured for:`);
-    console.log(`   - https://www.searchomnes.com`);
-    console.log(`   - https://searchomnes.com`);
-    console.log(`   - https://searchomes.com (typo allowed)`);
-    console.log(`   - http://localhost:*`);
     console.log(`\n📊 Test endpoints:`);
-    console.log(`   - /api/cors-test`);
     console.log(`   - /api/debug-headers`);
     console.log(`   - /api/proxy/Property?$top=1`);
   });
