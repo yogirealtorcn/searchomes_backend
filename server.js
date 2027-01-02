@@ -25,7 +25,7 @@ import "./models/UserAction.js";
 import nodemailer from "nodemailer";
 import { attachListingAccess } from "./middleware/listingAccess.js";
 import { sanitizeListingPayload, setListingResponseHeaders } from "./utils/sanitizeListing.js";
-import { excludeHiddenInventoryListings } from "./services/inventory/listings.js";
+import { visiblePropertyPayload } from "./services/inventory/listings.js";
 import { classificationConfig } from "./config/classificationConfig.js";
 import fs from "fs";
 
@@ -55,6 +55,27 @@ app.use((req, res, next) => {
 
 // Configuration
 const REAL_ESTATE_API_BASE = classificationConfig.ampreBaseUrl;
+
+async function fetchAmpreJson(url, token) {
+  const target = /^https?:\/\//i.test(url)
+    ? url
+    : `${REAL_ESTATE_API_BASE}${url.startsWith("/") ? url : `/${url}`}`;
+  const response = await fetch(target, {
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      Referer: "https://www.searchomnes.com/",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      Accept: "application/json",
+      "Accept-Encoding": "gzip, deflate, br",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`API Error: ${response.status}`);
+  }
+  return response.json();
+}
 
 // Security middlewares
 app.use(helmet({
@@ -333,8 +354,9 @@ app.get("/api/proxy/*", attachListingAccess, async (req, res) => {
     const transformedData = transformImages(data);
     const visibleData =
       path === "/Property" || path.startsWith("/Property?")
-        ? await excludeHiddenInventoryListings(transformedData, {
+        ? await visiblePropertyPayload(transformedData, {
             search: req._parsedUrl.search || "",
+            fetchPage: (nextLink) => fetchAmpreJson(nextLink, token),
           })
         : transformedData;
     const gatedData = sanitizeListingPayload(visibleData, hasAccess);
@@ -391,8 +413,9 @@ app.get("/api/proxy2/*", attachListingAccess, async (req, res) => {
     const data = await response.json();
     const visibleData =
       path === "/Property" || path.startsWith("/Property?")
-        ? await excludeHiddenInventoryListings(data, {
+        ? await visiblePropertyPayload(data, {
             search: req._parsedUrl.search || "",
+            fetchPage: (nextLink) => fetchAmpreJson(nextLink, token),
           })
         : data;
     const gatedData = sanitizeListingPayload(visibleData, hasAccess);

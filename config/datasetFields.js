@@ -28,6 +28,8 @@ export const DATASET_FIELDS = [
   { name: "OriginalListPrice", storage: "public", request: true },
   { name: "PreviousListPrice", storage: "public", request: true },
   { name: "BedroomsTotal", storage: "public", request: true },
+  { name: "BedroomsAboveGrade", storage: "public", request: true },
+  { name: "BedroomsBelowGrade", storage: "public", request: true },
   { name: "BathroomsTotalInteger", storage: "public", request: true },
   { name: "City", storage: "public", request: true },
   { name: "CityRegion", storage: "public", request: true },

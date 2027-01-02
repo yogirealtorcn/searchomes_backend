@@ -443,6 +443,54 @@ export async function excludeHiddenInventoryListings(payload, { search = "" } = 
   return nextPayload;
 }
 
+function readRequestedTop(search = "") {
+  const query = String(search || "");
+  const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+  const top = Number(params.get("$top"));
+  return Number.isFinite(top) && top > 0 ? top : null;
+}
+
+/**
+ * If hidden listings empty the current AMPRE page, keep reading later pages
+ * until the requested $top is filled or the result set ends.
+ */
+export async function visiblePropertyPayload(
+  payload,
+  { search = "", fetchPage } = {}
+) {
+  const requestedTop = readRequestedTop(search);
+  let visible = await excludeHiddenInventoryListings(payload, { search });
+  if (
+    !requestedTop ||
+    !Array.isArray(visible?.value) ||
+    visible.value.length > 0 ||
+    typeof fetchPage !== "function"
+  ) {
+    return visible;
+  }
+
+  const collected = [];
+  let nextLink = payload?.["@odata.nextLink"] || null;
+  let pagesRead = 0;
+
+  while (collected.length < requestedTop && nextLink && pagesRead < 40) {
+    pagesRead += 1;
+    const nextPayload = await fetchPage(nextLink);
+    if (!nextPayload || !Array.isArray(nextPayload.value)) break;
+    const nextVisible = await excludeHiddenInventoryListings(nextPayload, { search });
+    collected.push(...(nextVisible.value || []));
+    nextLink = nextPayload["@odata.nextLink"] || null;
+  }
+
+  const nextPayload = {
+    ...visible,
+    value: collected.slice(0, requestedTop),
+  };
+  if (nextLink) nextPayload["@odata.nextLink"] = nextLink;
+  else delete nextPayload["@odata.nextLink"];
+  return nextPayload;
+}
+
 export async function getListingByKey(listingKey, { hasAccess = false, verify = true } = {}) {
   const key = String(listingKey || "").trim();
   if (!key) return null;
@@ -470,5 +518,6 @@ export default {
   getListingByKey,
   applyListingHeaders,
   excludeHiddenInventoryListings,
+  visiblePropertyPayload,
   hiddenListingMatchesSearch,
 };

@@ -42,8 +42,15 @@ export function needsClassification(doc) {
   return Boolean(doc?.reclassifyPending) || !hasStoredJevClassification(doc);
 }
 
+export function hasBedroomSplit(doc) {
+  const payload = doc?.payload;
+  if (!payload || typeof payload !== "object") return false;
+  return "BedroomsAboveGrade" in payload && "BedroomsBelowGrade" in payload;
+}
+
 export function isFresh(doc, now = Date.now()) {
   if (needsClassification(doc)) return false;
+  if (!hasBedroomSplit(doc)) return false;
   if (!doc?.lastVerifiedAt) return false;
   return now - new Date(doc.lastVerifiedAt).getTime() < inventoryConfig.verifyTtlMs;
 }
@@ -340,7 +347,7 @@ export async function verifyListingKeys(listingKeys, { counter } = {}) {
       }
 
       if (decision.action === "touch") {
-        if (needsClassification(existing)) {
+        if (needsClassification(existing) || !hasBedroomSplit(existing)) {
           needFull.push(listingKey);
           continue;
         }

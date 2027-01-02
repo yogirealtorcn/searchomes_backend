@@ -40,6 +40,8 @@ export const FULL_SELECT = [
   "OriginalListPrice",
   "PreviousListPrice",
   "BedroomsTotal",
+  "BedroomsAboveGrade",
+  "BedroomsBelowGrade",
   "BathroomsTotalInteger",
   "UnparsedAddress",
   "StreetNumber",
